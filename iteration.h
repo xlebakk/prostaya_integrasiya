@@ -10,3 +10,6 @@ void residual(const vector<double>& a, const vector<double>& b,
 double max_norm(const vector<double>& v);
 int simple_iteration(const vector<double>& a, const vector<double>& b,
                      double eps, vector<double>& x, vector<double>& r);
+
+enum class pivot_mode { none, column, row, full };
+bool gauss(vector<double>& a, vector<double>& b, vector<double>& x, pivot_mode mode);

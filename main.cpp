@@ -40,6 +40,28 @@ void print_vector(const string& name, const vector<double>& v, int count) {
     cout << '\n';
 }
 
+void print_result(const vector<double>& x, const vector<double>& r, int count,
+                  bool known_solution, double seconds) {
+    int n = static_cast<int>(x.size());
+    print_vector("x", x, count);
+    print_vector("Ax - b", r, count);
+    double l1 = 0, l2 = 0;
+    for (double value : r) {
+        l1 += abs(value);
+        l2 = hypot(l2, value);
+    }
+    cout << "Residual L1: " << l1
+         << "\nResidual L2: " << l2 << "\nResidual max: " << max_norm(r)
+         << "\nMean absolute residual: " << l1 / n << '\n';
+    if (known_solution) {
+        vector<double> error(n);
+        for (int i = 0; i < n; ++i) error[i] = exact_value(i) - x[i];
+        print_vector("Exact x - computed x", error, count);
+        cout << "Max solution error: " << max_norm(error) << '\n';
+    }
+    cout << "Solver time (seconds): " << seconds << '\n';
+}
+
 int main() try {
     cout << "0 - keyboard, 1 - file, 2 - random, 3 - formula\nMode: ";
     int mode, n, count;
@@ -91,38 +113,60 @@ int main() try {
     } else {
         generate_system(a, b, mode == 2);
     }
-    cout << "Display size (1 to n), then residual tolerance: ";
-    if (!(cin >> count >> eps) || count < 1 || count > n || !isfinite(eps) || eps <= 0) {
-        cerr << "Invalid display size or tolerance.\n";
+    cout << "Display size (1 to n): ";
+    if (!(cin >> count) || count < 1 || count > n) {
+        cerr << "Invalid display size.\n";
         return 1;
     }
     print_system(a, b, count);
-    vector<double> x, r;
-    auto start = chrono::steady_clock::now();
-    int steps = simple_iteration(a, b, eps, x, r);
-    chrono::duration<double> elapsed = chrono::steady_clock::now() - start;
-    if (steps < 0) {
-        cerr << "Requested tolerance was not reached. Final residual norm: " << max_norm(r) << '\n';
+    cout << "0 - simple iteration\n1 - Gauss without pivoting\n"
+         << "2 - Gauss: search column\n3 - Gauss: search row\n"
+         << "4 - Gauss: search remaining matrix\n5 - compare Gauss variants\nMethod: ";
+    int method;
+    if (!(cin >> method) || method < 0 || method > 5) {
+        cerr << "Invalid method.\n";
         return 1;
     }
-    print_vector("x", x, count);
-    print_vector("Ax - b", r, count);
-    double l1 = 0, l2 = 0;
-    for (double value : r) {
-        l1 += abs(value);
-        l2 = hypot(l2, value);
+    vector<double> x, r(n);
+    if (method == 0) {
+        cout << "Residual tolerance: ";
+        if (!(cin >> eps) || !isfinite(eps) || eps <= 0) {
+            cerr << "Invalid tolerance.\n";
+            return 1;
+        }
+        auto start = chrono::steady_clock::now();
+        int steps = simple_iteration(a, b, eps, x, r);
+        chrono::duration<double> elapsed = chrono::steady_clock::now() - start;
+        if (steps < 0) {
+            cerr << "Requested tolerance was not reached. Final residual norm: " << max_norm(r) << '\n';
+            return 1;
+        }
+        cout << "Iterations: " << steps << '\n';
+        print_result(x, r, count, mode >= 2, elapsed.count());
+        return 0;
     }
-    cout << "Iterations: " << steps << "\nResidual L1: " << l1
-         << "\nResidual L2: " << l2 << "\nResidual max: " << max_norm(r)
-         << "\nMean absolute residual: " << l1 / n << '\n';
-    if (mode >= 2) {
-        vector<double> error(n);
-        for (int i = 0; i < n; ++i) error[i] = exact_value(i) - x[i];
-        print_vector("Exact x - computed x", error, count);
-        cout << "Max solution error: " << max_norm(error) << '\n';
+
+    const pivot_mode variants[] = {pivot_mode::none, pivot_mode::column, pivot_mode::row, pivot_mode::full};
+    const char* names[] = {"no pivoting", "column search", "row search", "full search"};
+    bool solved = false;
+    for (int i = 0; i < 4; ++i) {
+        if (method != 5 && method != i + 1) continue;
+        cout << "\nGauss (" << names[i] << ")\n";
+        vector<double> work_a = a, work_b = b;
+        auto start = chrono::steady_clock::now();
+        bool success = gauss(work_a, work_b, x, variants[i]);
+        chrono::duration<double> elapsed = chrono::steady_clock::now() - start;
+        if (!success) {
+            cout << "Cannot solve with this variant: small pivot or numerical overflow.\n";
+            continue;
+        }
+        solved = true;
+        cout << "Upper triangular system (current column order):\n";
+        print_system(work_a, work_b, count);
+        residual(a, b, x, r);
+        print_result(x, r, count, mode >= 2, elapsed.count());
     }
-    cout << "Solver time (seconds): " << elapsed.count() << '\n';
-    return 0;
+    return solved ? 0 : 1;
 } catch (const bad_alloc&) {
     cerr << "Not enough memory for this system.\n";
     return 1;

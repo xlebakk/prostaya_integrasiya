@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <random>
 
 double exact_value(int i) {
@@ -78,4 +79,76 @@ int simple_iteration(const vector<double>& a, const vector<double>& b,
         if (error <= eps) return step;
     }
     return -1;
+}
+
+// Поиск в столбце меняет строку, поиск в строке меняет столбец.
+static int pivot_in_column(const vector<double>& a, int n, int k) {
+    int best = k;
+    for (int i = k + 1; i < n; ++i)
+        if (std::abs(a[i * n + k]) > std::abs(a[best * n + k])) best = i;
+    return best;
+}
+
+static int pivot_in_row(const vector<double>& a, int n, int k) {
+    int best = k;
+    for (int j = k + 1; j < n; ++j)
+        if (std::abs(a[k * n + j]) > std::abs(a[k * n + best])) best = j;
+    return best;
+}
+
+static void pivot_in_matrix(const vector<double>& a, int n, int k, int& row, int& col) {
+    double largest = std::abs(a[k * n + k]);
+    for (int i = k; i < n; ++i) {
+        for (int j = k; j < n; ++j) {
+            double value = std::abs(a[i * n + j]);
+            if (value > largest) {
+                largest = value;
+                row = i;
+                col = j;
+            }
+        }
+    }
+}
+
+bool gauss(vector<double>& a, vector<double>& b, vector<double>& x, pivot_mode mode) {
+    int n = static_cast<int>(b.size());
+    vector<int> order(n);
+    std::iota(order.begin(), order.end(), 0);
+    double threshold = max_norm(a) * std::numeric_limits<double>::epsilon() * n;
+
+    // Прямой ход. На шаге k обнуляем элементы под диагональю в столбце k.
+    for (int k = 0; k < n; ++k) {
+        int row = k, col = k;
+        if (mode == pivot_mode::column) row = pivot_in_column(a, n, k);
+        if (mode == pivot_mode::row) col = pivot_in_row(a, n, k);
+        if (mode == pivot_mode::full) pivot_in_matrix(a, n, k, row, col);
+        double pivot = a[row * n + col];
+        if (!std::isfinite(pivot) || std::abs(pivot) <= threshold) return false;
+        if (row != k) {
+            for (int j = 0; j < n; ++j) std::swap(a[row * n + j], a[k * n + j]);
+            std::swap(b[row], b[k]);
+        }
+        if (col != k) {
+            for (int i = 0; i < n; ++i) std::swap(a[i * n + col], a[i * n + k]);
+            std::swap(order[col], order[k]);
+        }
+        for (int i = k + 1; i < n; ++i) {
+            double factor = a[i * n + k] / pivot;
+            a[i * n + k] = 0;
+            for (int j = k + 1; j < n; ++j)
+                a[i * n + j] -= factor * a[k * n + j];
+            b[i] -= factor * b[k];
+        }
+    }
+
+    // Обратный ход. order[j] хранит исходный номер неизвестной.
+    x.resize(n);
+    for (int i = n - 1; i >= 0; --i) {
+        double sum = b[i];
+        for (int j = i + 1; j < n; ++j)
+            sum -= a[i * n + j] * x[order[j]];
+        x[order[i]] = sum / a[i * n + i];
+        if (!std::isfinite(x[order[i]])) return false;
+    }
+    return true;
 }
